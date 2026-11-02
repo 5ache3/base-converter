@@ -3,9 +3,9 @@ from manimlib import *
 
 from basemath import (
     DIGITS, GROUP_SIZE, POW2_BASES,
-    bits_to_digit, digit_bits, digit_value, normalize,
+    bits_to_digit, digit_bits, digit_value, group_bits, normalize, split_point, strip_number,
 )
-from scenes.base import BaseScene
+from scenes.base import BaseScene, sit_points_on_baseline
 
 # Horizontal spacing between digits once they are spread out over their bit groups.
 DIGIT_SPREAD = {2: .3, 4: .3, 8: .7, 16: .9}
@@ -249,3 +249,109 @@ class InterBase2(Pow2Scene):
         )
         if not self.show_table:
             self.hide_lookup_table()
+
+
+class Pow2Fraction(Pow2Scene):
+    """Base 2^j -> base 2^k for a number with a fractional part.
+
+    Each digit becomes j bits; the bits are then regrouped by k around the
+    point: leftwards for the integer part, rightwards for the fraction, with
+    padding zeros (shown in grey) to fill the outer groups.
+    """
+
+    def construct(self):
+        from_base, to_base = self.from_base, self.to_base
+        validate_pow2_base(from_base, to_base)
+        num = normalize(self.number, from_base, allow_fraction=True)
+        int_part, frac_part = split_point(num)
+
+        def digit_row(chars, buff=.1):
+            return sit_points_on_baseline(VGroup(*[Tex(c) for c in chars]).arrange(RIGHT, buff=buff), chars)
+
+        steps = VGroup()
+        number_tex = digit_row(num)
+        steps.add(number_tex)
+
+        # Step 1: every digit becomes its group of bits (nothing to do from base 2).
+        if from_base == 2:
+            int_bits, frac_bits = int_part, frac_part
+            bits_row = number_tex
+        else:
+            to_bits = lambda part: ''.join(digit_bits(digit_value(c), from_base) for c in part)
+            int_bits, frac_bits = to_bits(int_part), to_bits(frac_part)
+            spread = digit_row(num, buff=DIGIT_SPREAD[from_base])
+            digit_groups = VGroup(*[
+                Tex("." if c == "." else digit_bits(digit_value(c), from_base)).next_to(spread[i], DOWN)
+                for i, c in enumerate(num)
+            ])
+            sit_points_on_baseline(digit_groups, num)
+            bits_row = digit_row(f"{int_bits}.{frac_bits}" if frac_bits else int_bits)
+            steps.add(VGroup(spread, digit_groups), bits_row)
+
+        # Step 2: regroup the bits for the target base (nothing to do into base 2).
+        if to_base == 2:
+            res_int, res_frac = int_bits, frac_bits
+            grouped = labels = None
+        else:
+            int_groups, frac_groups, left_pad, right_pad = group_bits(int_bits, frac_bits, GROUP_SIZE[to_base])
+            padded = "0" * left_pad + int_bits + frac_bits + "0" * right_pad
+            pad_mask = [i < left_pad or i >= len(padded) - right_pad for i in range(len(padded))]
+
+            def bit_group(bits, offset):
+                # Padding zeros are grey so it is clear they were added.
+                return VGroup(*[
+                    Tex(b).set_color(GREY_B if pad_mask[offset + j] else WHITE) for j, b in enumerate(bits)
+                ]).arrange(RIGHT, buff=.05)
+
+            size = GROUP_SIZE[to_base]
+            group_mobs = [bit_group(g, i * size) for i, g in enumerate(int_groups)]
+            label_strings = [bits_to_digit(g) for g in int_groups]
+            if frac_groups:
+                offset = len(int_groups) * size
+                group_mobs += [Tex(".")] + [bit_group(g, offset + i * size) for i, g in enumerate(frac_groups)]
+                label_strings += ["."] + [bits_to_digit(g) for g in frac_groups]
+            grouped = sit_points_on_baseline(VGroup(*group_mobs).arrange(RIGHT, buff=.35), label_strings)
+            labels = VGroup(*[Tex(s).next_to(m, DOWN, buff=.4) for s, m in zip(label_strings, grouped)])
+            sit_points_on_baseline(labels, label_strings)
+            res_int = ''.join(bits_to_digit(g) for g in int_groups)
+            res_frac = ''.join(bits_to_digit(g) for g in frac_groups)
+            steps.add(VGroup(grouped, labels))
+
+        res_int, res_frac = strip_number(res_int, res_frac)
+        result_digits = f"{res_int}.{res_frac}" if res_frac else res_int
+        result = Tex(rf"({num})_{{{from_base}}} = ({result_digits})_{{{to_base}}}")
+        steps.add(result)
+
+        steps.arrange(DOWN, buff=.6)
+        table_shown = self.animated or self.show_table
+        steps.set_max_width(FRAME_WIDTH * (.55 if table_shown else .9)).set_max_height(FRAME_HEIGHT - .8)
+        steps.move_to(LEFT * 1.5 if table_shown else ORIGIN)
+
+        self.add_lookup_table()
+
+        if not self.animated:
+            self.add(steps)
+            self.wait()
+            return
+
+        self.play(Write(number_tex))
+        if from_base != 2:
+            self.play(TransformFromCopy(number_tex, spread))
+            for c, digit, group in zip(num, spread, digit_groups):
+                if c == ".":
+                    self.play(FadeIn(group), run_time=.5)
+                else:
+                    self.play(FadeIn(group), Indicate(digit), *indicate_row(self.table, digit_value(c)))
+            self.play(TransformMatchingShapes(digit_groups.copy(), bits_row))
+        if grouped is not None:
+            self.play(TransformMatchingShapes(bits_row.copy(), grouped))
+            for m, label, s in zip(grouped, labels, label_strings):
+                if s == ".":
+                    self.play(FadeIn(label), run_time=.5)
+                else:
+                    self.play(FadeIn(label), Indicate(m), *indicate_row(self.table, digit_value(s)))
+        self.play(Write(result))
+
+        if not self.show_table:
+            self.hide_lookup_table()
+        self.wait()

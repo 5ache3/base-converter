@@ -52,10 +52,23 @@ python main.py convert <number> <source_base> <target_base> [options]
 **Common Options:**
 - `--no-animate`: Skip the animation and produce an image instead.
 - `--no-table`: Hide the conversion/truth table.
+- `--precision N`: For fractional numbers, the maximum number of fractional digits to compute (1–32, default 8).
 
 **Example:**
 ```bash
 python main.py convert 1251 10 2
+```
+
+### Fractional Numbers
+Numbers can have a fractional part, e.g. `12.375` or `C.6`:
+- **Base 10 → N:** the integer part uses repeated division and the fractional part uses repeated multiplication. When a fraction comes back, the repeating digits are marked with an overline, e.g. (0.1)₁₀ = 0.0 followed by `0011` repeating forever. If no cycle is found within `--precision` digits, the result is cut off and shown with `≈`.
+- **Base N → 10:** the expansion uses negative powers of the base, e.g. 3⁻¹ = 1/3.
+- **Between 2, 4, 8 and 16:** the bits are regrouped around the point, leftwards for the integer part and rightwards for the fraction. Padding zeros are shown in grey.
+
+```bash
+python main.py convert 0.1 10 2 --no-animate
+python main.py convert 7.4 8 16 --no-animate
+python main.py convert 3.14 10 16 --precision 12
 ```
 
 ### Logic Operations
@@ -95,6 +108,18 @@ python main.py convert 1251 10 2
 python main.py convert 3F1B 16 10 --no-animate
 ```
 ![3F1B-B16_to_B10](assets/3F1B-B16_to_B10.png)
+
+### Fractional Number (Decimal to Binary, Repeating)
+```bash
+python main.py convert 0.1 10 2 --no-animate
+```
+![0p1-B10_to_B2-8d](assets/0p1-B10_to_B2-8d.png)
+
+### Fractional Number (Octal to Hexadecimal)
+```bash
+python main.py convert 7.4 8 16 --no-animate
+```
+![7p4-B8_to_B16](assets/7p4-B8_to_B16.png)
 
 ### Logic Operation (OR in Hex)
 ```bash
