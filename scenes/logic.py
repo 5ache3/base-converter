@@ -27,6 +27,8 @@ def create_truth_table(headers, rows, cell_w=1.2, cell_h=.6, font_size=32):
 
 
 class LogicScene(BaseScene):
+    has_table = True
+
     def __init__(self, number1, number2, base, operation, **kwargs):
         if operation not in OPERATIONS:
             raise ValueError(f"Unsupported operation {operation!r}. Use one of {', '.join(OPERATIONS)}.")

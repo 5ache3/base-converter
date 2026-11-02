@@ -41,6 +41,8 @@ def indicate_row(table, value):
 
 
 class Pow2Scene(BaseScene):
+    has_table = True
+
     def __init__(self, number, from_base, to_base, **kwargs):
         self.number = number
         self.from_base = from_base

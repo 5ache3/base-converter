@@ -8,7 +8,13 @@ IMAGE_DIR = "images"
 class BaseScene(Scene):
     """Scene that writes its video (or still image) under a fixed output name."""
 
+    # Scenes that draw a side table get a distinct file name when it is hidden,
+    # so the two variants don't overwrite each other.
+    has_table = False
+
     def __init__(self, output_name, animate=True, show_table=True, **kwargs):
+        if self.has_table and not show_table:
+            output_name += "-notable"
         self.output_name = output_name
         self.animated = animate
         self.show_table = show_table

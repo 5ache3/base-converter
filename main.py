@@ -51,13 +51,16 @@ def convert(number, base, target_base, animate=True, show_table=True):
             return TenToN(number, target_base, **opts)
         if target_base == 10:
             return NToTen(number, base, **opts)
-        if base == 2:
-            return FromBase2(number, target_base, **opts)
-        if target_base == 2:
-            return ToBase2(number, base, **opts)
         if base in POW2_BASES and target_base in POW2_BASES:
+            if base == 2:
+                return FromBase2(number, target_base, **opts)
+            if target_base == 2:
+                return ToBase2(number, base, **opts)
             return InterBase2(number, base, target_base, **opts)
-        raise ValueError("conversion between the specified bases is not supported.")
+        raise ValueError(
+            f"conversion from base {base} to base {target_base} is not supported: "
+            "one base must be 10, or both must be powers of 2 (2, 4, 8, 16)."
+        )
 
     return cached_render(
         "convert", make_scene,

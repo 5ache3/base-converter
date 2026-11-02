@@ -24,7 +24,7 @@ class TenToN(BaseScene):
 
         main_group = VGroup()
         i = 0
-        while number > 0:
+        while True:  # at least one row, so 0 still gets a division step
             if i == 0:
                 tex_num = Tex(str(number))
                 v_line = Line(
@@ -35,19 +35,20 @@ class TenToN(BaseScene):
                 tex_num = group[-2]
                 v_line = Line(group[-3].get_end(), group[-3].get_end() + DOWN * ROW_HEIGHT)
 
+            number, digit = divmod(number, base)
             divider = Tex(str(base)).next_to(v_line)
-            quotient = Tex(str(int(number / base))).move_to(divider.get_center() + DOWN * ROW_HEIGHT)
+            quotient = Tex(str(number)).move_to(divider.get_center() + DOWN * ROW_HEIGHT)
             h_line = Line(v_line.get_end(), v_line.get_end() + max(quotient.get_width(), 1) * RIGHT)
-            remainder = Tex(digit_char(number % base)).move_to(tex_num.get_bottom() + DOWN * .4)
+            remainder = Tex(digit_char(digit)).move_to(tex_num.get_bottom() + DOWN * .4)
 
             if i == 0:
                 group = VGroup(tex_num, v_line, divider, h_line, quotient, remainder)
             else:
                 group = VGroup(v_line, divider, h_line, quotient, remainder)
             main_group.add(group)
-
-            number = int(quotient.get_string())
             i += 1
+            if number == 0:
+                break
 
         if i > 10:
             main_group.scale(.9)
@@ -71,15 +72,18 @@ class TenToN(BaseScene):
         else:
             self.add(main_group)
 
-        r = 2 if len(main_group) > 5 else 0
-        arrow = Arrow(
-            main_group[-1][-1].get_bottom() + LEFT * (r + 1),
-            main_group[r][-1].get_left() + LEFT * (r + 1),
-        )
-        if self.animated:
-            self.play(ShowCreation(arrow))
-        else:
-            self.add(arrow)
+        # Arrow showing that remainders are read bottom to top (pointless for a single row).
+        arrow = VGroup()
+        if len(main_group) > 1:
+            r = 2 if len(main_group) > 5 else 0
+            arrow = Arrow(
+                main_group[-1][-1].get_bottom() + LEFT * (r + 1),
+                main_group[r][-1].get_left() + LEFT * (r + 1),
+            )
+            if self.animated:
+                self.play(ShowCreation(arrow))
+            else:
+                self.add(arrow)
 
         result = VGroup(
             Tex(f"({self.number})_{{10}}"), Tex("="), VGroup(Tex("("))

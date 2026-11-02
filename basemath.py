@@ -26,7 +26,7 @@ def normalize(number, base):
     prefix = PREFIXES.get(base)
     if prefix and num.startswith(prefix):
         num = num[len(prefix):]
-    if any(c not in DIGITS[:base] for c in num):
+    if not num or any(c not in DIGITS[:base] for c in num):
         raise ValueError(f"{number} is not a valid base {base} number")
     return num
 

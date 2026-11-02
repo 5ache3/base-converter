@@ -18,7 +18,7 @@ def test_normalize(number, base, expected):
     assert normalize(number, base) == expected
 
 
-@pytest.mark.parametrize("number, base", [("12", 2), ("G", 16), ("9", 8), ("A0X1", 16)])
+@pytest.mark.parametrize("number, base", [("12", 2), ("G", 16), ("9", 8), ("A0X1", 16), ("", 10), ("0x", 16)])
 def test_normalize_rejects_invalid_digits(number, base):
     with pytest.raises(ValueError):
         normalize(number, base)
