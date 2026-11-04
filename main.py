@@ -3,7 +3,8 @@ import json
 import os
 import sys
 
-from basemath import DEFAULT_PRECISION  # pure Python, safe to import before manim
+# Pure Python, safe to import before manim.
+from basemath import DEFAULT_BITS, DEFAULT_PRECISION, SIGNED_REPRESENTATIONS
 
 CACHE_FILE = "scene_cache.json"
 
@@ -45,9 +46,27 @@ def cached_render(command, make_scene, **params):
 MAX_PRECISION = 32
 
 
-def convert(number, base, target_base, animate=True, show_table=True, precision=DEFAULT_PRECISION):
-    """Render a base conversion. `number` may have a fractional part ("12.375");
-    `precision` caps how many fractional digits are computed before cutting off."""
+def convert(number, base, target_base, animate=True, show_table=True, precision=DEFAULT_PRECISION,
+            signed=None, bits=None):
+    """Render a base conversion.
+
+    `number` may have a fractional part ("12.375"); `precision` caps how many
+    fractional digits are computed before cutting off.
+
+    signed="sm" (sign-magnitude) or "c2" (two's complement) converts a signed
+    integer between base 10 and a `bits`-wide binary pattern (default 8 bits;
+    from base 2 the width is the pattern's length).
+    """
+    if signed is not None:
+        return _convert_signed(number, base, target_base, signed, bits, animate)
+    if bits is not None:
+        raise ValueError("bits only applies to signed conversions (signed='sm' or 'c2')")
+    if str(number).strip().startswith("-"):
+        raise ValueError(
+            "negative numbers need a signed representation: use signed='sm' (sign-magnitude) "
+            "or signed='c2' (two's complement), between base 10 and base 2"
+        )
+
     fractional = "." in str(number)
     if fractional and not 1 <= precision <= MAX_PRECISION:
         raise ValueError(f"precision must be between 1 and {MAX_PRECISION}")
@@ -84,6 +103,40 @@ def convert(number, base, target_base, animate=True, show_table=True, precision=
     return cached_render("convert", make_scene, **params)
 
 
+def _convert_signed(number, base, target_base, representation, bits, animate):
+    from basemath import check_fits, from_signed, parse_signed_int, validate_signed
+
+    if representation not in SIGNED_REPRESENTATIONS:
+        raise ValueError(f"unknown signed representation {representation!r}: use 'sm' or 'c2'")
+    if (base, target_base) not in ((10, 2), (2, 10)):
+        raise ValueError("signed representations convert between base 10 and base 2")
+    if "." in str(number):
+        raise ValueError("signed representations only support integers")
+
+    # Validate up front so errors come back before manim starts.
+    pattern = str(number).strip()
+    if base == 10:
+        bits = DEFAULT_BITS if bits is None else bits
+        validate_signed(representation, bits)
+        check_fits(parse_signed_int(number), representation, bits)
+    else:
+        from_signed(pattern, representation)
+        if bits is not None and bits != len(pattern):
+            raise ValueError(f"the pattern {pattern} has {len(pattern)} bits, not {bits}")
+
+    def make_scene():
+        from scenes.signed import BinaryToSigned, SignedToBinary
+        if base == 10:
+            return SignedToBinary(number, representation, bits, animate=animate)
+        return BinaryToSigned(pattern, representation, animate=animate)
+
+    return cached_render(
+        "signed", make_scene,
+        number=str(number), base=base, target_base=target_base,
+        signed=representation, bits=bits if base == 10 else len(pattern), animate=animate,
+    )
+
+
 def logic_operation(a, b, base, operation, animate=True, show_table=True):
     def make_scene():
         from scenes.logic import LogicScene
@@ -91,6 +144,41 @@ def logic_operation(a, b, base, operation, animate=True, show_table=True):
 
     return cached_render(
         "logic", make_scene,
+        a=str(a), b=str(b), base=base, operation=operation,
+        animate=animate, show_table=show_table,
+    )
+
+
+ARITH_OPERATIONS = ("ADD", "MUL")
+# Wider operands make the column layout unreadable.
+MAX_ARITH_BITS = {"ADD": 32, "MUL": 16}
+
+
+def arithmetic(a, b, base, operation, animate=True, show_table=True):
+    """Render binary addition (ADD, with carries) or long multiplication (MUL).
+
+    a and b are non-negative integers written in `base` (2-16); they are
+    converted to binary, the operation is done in binary, and the result is
+    converted back.
+    """
+    from basemath import normalize, to_binary
+
+    if operation not in ARITH_OPERATIONS:
+        raise ValueError(f"Unsupported operation {operation!r}. Use ADD or MUL.")
+    for n in (a, b):
+        bits = to_binary(normalize(n, base), base)
+        if len(bits) > MAX_ARITH_BITS[operation]:
+            raise ValueError(
+                f"{n} is too large: {operation} works on numbers of at most "
+                f"{MAX_ARITH_BITS[operation]} bits ({n} has {len(bits)})"
+            )
+
+    def make_scene():
+        from scenes.arith import ArithScene
+        return ArithScene(a, b, base, operation, animate=animate, show_table=show_table)
+
+    return cached_render(
+        "arith", make_scene,
         a=str(a), b=str(b), base=base, operation=operation,
         animate=animate, show_table=show_table,
     )
@@ -108,6 +196,14 @@ def build_parser():
         "--precision", type=int, default=DEFAULT_PRECISION,
         help=f"Max fractional digits to compute before cutting off (1-{MAX_PRECISION}, default {DEFAULT_PRECISION})",
     )
+    convert_parser.add_argument(
+        "--signed", choices=SIGNED_REPRESENTATIONS,
+        help="Signed integer between base 10 and 2: sm = sign-magnitude, c2 = two's complement",
+    )
+    convert_parser.add_argument(
+        "--bits", type=int,
+        help=f"Width for --signed from base 10 (default {DEFAULT_BITS}); from base 2 it is the pattern length",
+    )
 
     logic_parser = subparsers.add_parser("logic", help="Perform logic operations")
     logic_parser.add_argument("a", help="First number")
@@ -115,7 +211,13 @@ def build_parser():
     logic_parser.add_argument("base", type=int, help="Base of the numbers")
     logic_parser.add_argument("operation", choices=["AND", "OR", "XOR"], help="Logic operation")
 
-    for sub in (convert_parser, logic_parser):
+    arith_parser = subparsers.add_parser("arith", help="Binary addition or multiplication, step by step")
+    arith_parser.add_argument("a", help="First number")
+    arith_parser.add_argument("b", help="Second number")
+    arith_parser.add_argument("base", type=int, help="Base of the numbers")
+    arith_parser.add_argument("operation", choices=ARITH_OPERATIONS, help="ADD (with carries) or MUL (shift and add)")
+
+    for sub in (convert_parser, logic_parser, arith_parser):
         sub.add_argument("--no-animate", action="store_false", dest="animate", help="Render a still image")
         sub.add_argument("--no-table", action="store_false", dest="show_table", help="Hide the lookup/truth table")
     return parser
@@ -129,8 +231,10 @@ if __name__ == "__main__":
 
     if args.command == "convert":
         convert(args.number, args.base, args.target_base, animate=args.animate,
-                show_table=args.show_table, precision=args.precision)
+                show_table=args.show_table, precision=args.precision, signed=args.signed, bits=args.bits)
     elif args.command == "logic":
         logic_operation(args.a, args.b, args.base, args.operation, animate=args.animate, show_table=args.show_table)
+    elif args.command == "arith":
+        arithmetic(args.a, args.b, args.base, args.operation, animate=args.animate, show_table=args.show_table)
     else:
         parser.print_help()

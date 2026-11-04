@@ -141,3 +141,120 @@ def test_split_and_strip():
     assert split_point("12") == ("12", "")
     assert strip_number("0011", "1000") == ("11", "1")
     assert strip_number("000", "") == ("0", "")
+
+
+# --- signed integers ---
+
+from basemath import add_one, check_fits, from_signed, invert_bits, signed_range, to_signed
+
+
+@pytest.mark.parametrize("n, rep, bits, pattern", [
+    (-6, "sm", 8, "10000110"),
+    (6, "sm", 8, "00000110"),
+    (-6, "c2", 8, "11111010"),
+    (6, "c2", 8, "00000110"),
+    (-128, "c2", 8, "10000000"),
+    (127, "c2", 8, "01111111"),
+    (-1, "c2", 4, "1111"),
+    (-7, "sm", 4, "1111"),
+    (0, "sm", 4, "0000"),
+    (0, "c2", 4, "0000"),
+])
+def test_to_and_from_signed(n, rep, bits, pattern):
+    assert to_signed(n, rep, bits) == pattern
+    assert from_signed(pattern, rep) == n
+
+
+def test_sign_magnitude_negative_zero():
+    assert from_signed("1000", "sm") == 0
+
+
+@pytest.mark.parametrize("rep, bits, expected", [("sm", 8, (-127, 127)), ("c2", 8, (-128, 127)), ("c2", 4, (-8, 7))])
+def test_signed_range(rep, bits, expected):
+    assert signed_range(rep, bits) == expected
+
+
+@pytest.mark.parametrize("n, rep, bits", [(-128, "sm", 8), (128, "c2", 8), (-9, "c2", 4)])
+def test_check_fits_rejects(n, rep, bits):
+    with pytest.raises(ValueError, match="does not fit"):
+        check_fits(n, rep, bits)
+
+
+@pytest.mark.parametrize("rep, bits", [("x", 8), ("c2", 1), ("c2", 33)])
+def test_validate_signed_rejects(rep, bits):
+    with pytest.raises(ValueError):
+        signed_range(rep, bits)
+
+
+@pytest.mark.parametrize("pattern", ["1", "1021", ""])
+def test_from_signed_rejects(pattern):
+    with pytest.raises(ValueError):
+        from_signed(pattern, "c2")
+
+
+def test_invert_and_add_one():
+    assert invert_bits("00000110") == "11111001"
+    assert add_one("11111001") == ("11111010", [0, 0, 0, 0, 0, 0, 1, 1])
+    assert add_one("0111") == ("1000", [1, 1, 1, 1])
+    assert add_one("1111")[0] == "0000"  # overflow dropped
+
+
+@pytest.mark.parametrize("bits", [4, 8])
+@pytest.mark.parametrize("rep", ["sm", "c2"])
+def test_signed_roundtrip_whole_range(rep, bits):
+    low, high = signed_range(rep, bits)
+    for n in range(low, high + 1):
+        assert from_signed(to_signed(n, rep, bits), rep) == n
+
+
+def test_twos_complement_is_invert_plus_one():
+    for n in range(1, 129):
+        assert add_one(invert_bits(format(n, "b").zfill(8)))[0] == to_signed(-n, "c2", 8)
+
+
+def test_parse_signed_int():
+    from basemath import parse_signed_int
+    assert parse_signed_int("-6") == -6 and parse_signed_int("+6") == 6 and parse_signed_int(6) == 6
+    for bad in ["-", "1.5", "-0x6", "6a", ""]:
+        with pytest.raises(ValueError):
+            parse_signed_int(bad)
+
+
+# --- binary arithmetic ---
+
+from basemath import add_rows, column_bits_to_str, partial_products
+
+
+def test_add_rows_two_operands():
+    result, carries = add_rows(["1011", "0110"])
+    assert column_bits_to_str(result) == "10001"
+    # carries into columns 0..4 from the right: 1+0=1, 1+1=10, 0+1+1=10, 1+0+1=10, final carry
+    assert carries == [0, 0, 1, 1, 1]
+
+
+def test_add_rows_carries_above_one():
+    # three rows of 1 in the same column: 1+1+1 = 11, carry 1
+    result, carries = add_rows(["1", "1", "1"])
+    assert column_bits_to_str(result) == "11" and carries == [0, 1]
+    # seven ones: 7 = 111, carry 3 into column 1
+    result, carries = add_rows(["1"] * 7)
+    assert column_bits_to_str(result) == "111" and carries == [0, 3, 1]
+
+
+@pytest.mark.parametrize("a", range(0, 40, 3))
+@pytest.mark.parametrize("b", range(0, 40, 7))
+def test_add_rows_matches_int_addition(a, b):
+    result, _ = add_rows([format(a, "b"), format(b, "b")])
+    assert int(column_bits_to_str(result), 2) == a + b
+
+
+def test_partial_products():
+    assert partial_products("1011", "110") == [("0", "0000", 0), ("1", "1011", 1), ("1", "1011", 2)]
+
+
+@pytest.mark.parametrize("a", [1, 5, 11, 13, 255])
+@pytest.mark.parametrize("b", [1, 2, 6, 7, 170])
+def test_long_multiplication_matches_int(a, b):
+    rows = [digits + "0" * shift for _, digits, shift in partial_products(format(a, "b"), format(b, "b"))]
+    result, _ = add_rows(rows)
+    assert int(column_bits_to_str(result), 2) == a * b

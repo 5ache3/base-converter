@@ -71,6 +71,22 @@ python main.py convert 7.4 8 16 --no-animate
 python main.py convert 3.14 10 16 --precision 12
 ```
 
+### Negative Integers (Signed Binary)
+Negative integers are written in binary with one of the two standard representations, on a fixed number of bits:
+- `--signed sm`: **sign-magnitude** (signe et valeur absolue). The first bit is the sign and the remaining bits hold |x|. Range on n bits: −(2ⁿ⁻¹−1) … 2ⁿ⁻¹−1.
+- `--signed c2`: **two's complement** (complément à 2). Write |x| on n bits, invert every bit, then add 1. Range on n bits: −2ⁿ⁻¹ … 2ⁿ⁻¹−1.
+
+`--bits N` sets the width (2–32, default 8). Conversions go both ways between base 10 and base 2. From base 2, the width is the length of the pattern, and the decoding uses bit weights (in two's complement the top bit weighs −2ⁿ⁻¹).
+
+```bash
+python main.py convert -6 10 2 --signed c2               # -6 -> 11111010
+python main.py convert -6 10 2 --signed sm               # -6 -> 10000110
+python main.py convert -100 10 2 --signed c2 --bits 16
+python main.py convert 11111010 2 10 --signed c2         # -> -6
+```
+
+A negative number without `--signed` is rejected with a message asking you to choose a representation.
+
 ### Logic Operations
 Perform bitwise logic operations (`AND`, `OR`, `XOR`) on two numbers.
 
@@ -82,6 +98,24 @@ python main.py logic <a> <b> <base> <operation> [options]
 **Example:**
 ```bash
 python main.py logic 76F2 543F 16 OR --no-animate
+```
+
+### Binary Arithmetic
+Add or multiply two non-negative integers in binary, column by column, the way it is done on paper. The numbers can be written in any base (2–16): they are converted to binary first, and the result is converted back.
+- `ADD`: addition with the carries (retenues) written above each column.
+- `MUL`: long multiplication. There is one partial product per multiplier bit: the multiplicand shifted for a 1, a row of zeros for a 0. The partial products are then added with their carries, which can be more than 1 when several rows are added.
+
+A side box lists the bit rules (hide it with `--no-table`). Operands are limited to 32 bits for `ADD` and 16 bits for `MUL`.
+
+**Syntax:**
+```bash
+python main.py arith <a> <b> <base> {ADD,MUL} [options]
+```
+
+**Examples:**
+```bash
+python main.py arith 1011 110 2 ADD
+python main.py arith 13 11 10 MUL --no-animate
 ```
 
 ---
@@ -120,6 +154,30 @@ python main.py convert 0.1 10 2 --no-animate
 python main.py convert 7.4 8 16 --no-animate
 ```
 ![7p4-B8_to_B16](assets/7p4-B8_to_B16.png)
+
+### Two's Complement (−6 on 8 bits)
+```bash
+python main.py convert -6 10 2 --signed c2 --no-animate
+```
+![m6-B10_to_B2-c2-8bits](assets/m6-B10_to_B2-c2-8bits.png)
+
+### Reading a Two's Complement Pattern
+```bash
+python main.py convert 11111010 2 10 --signed c2 --no-animate
+```
+![11111010-B2_to_B10-c2](assets/11111010-B2_to_B10-c2.png)
+
+### Binary Addition (11 + 6)
+```bash
+python main.py arith 11 6 10 ADD --no-animate
+```
+![ADD11-6-B10](assets/ADD11-6-B10.png)
+
+### Binary Multiplication (13 × 11)
+```bash
+python main.py arith 13 11 10 MUL --no-animate
+```
+![MUL13-11-B10](assets/MUL13-11-B10.png)
 
 ### Logic Operation (OR in Hex)
 ```bash

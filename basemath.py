@@ -189,3 +189,121 @@ def expand(value, base, precision=DEFAULT_PRECISION):
         else:
             truncated = True
     return Expansion(to_base(int_value, base), digits, repeat_start, truncated, steps)
+
+
+# --- signed integers: sign-magnitude and two's complement ---
+
+SIGN_MAGNITUDE, TWOS_COMPLEMENT = "sm", "c2"
+SIGNED_REPRESENTATIONS = (SIGN_MAGNITUDE, TWOS_COMPLEMENT)
+DEFAULT_BITS = 8
+MIN_BITS, MAX_BITS = 2, 32
+
+
+def validate_signed(representation, bits):
+    if representation not in SIGNED_REPRESENTATIONS:
+        raise ValueError(f"unknown signed representation {representation!r}: use 'sm' or 'c2'")
+    if not isinstance(bits, int) or not MIN_BITS <= bits <= MAX_BITS:
+        raise ValueError(f"bits must be between {MIN_BITS} and {MAX_BITS}")
+
+
+def signed_range(representation, bits):
+    """Smallest and largest integer representable on `bits` bits."""
+    validate_signed(representation, bits)
+    top = 2 ** (bits - 1)
+    low = -(top - 1) if representation == SIGN_MAGNITUDE else -top
+    return low, top - 1
+
+
+def check_fits(n, representation, bits):
+    low, high = signed_range(representation, bits)
+    if not low <= n <= high:
+        name = "sign-magnitude" if representation == SIGN_MAGNITUDE else "two's complement"
+        raise ValueError(f"{n} does not fit in {bits} bits ({name} range is {low} to {high})")
+
+
+def invert_bits(bits):
+    """One's complement: flip every bit."""
+    return bits.translate(str.maketrans("01", "10"))
+
+
+def add_one(bits):
+    """Binary +1 on a fixed width (overflow dropped).
+
+    Returns (result, carries) where carries[i] is the carry coming into
+    column i from the right (carries[-1] is the +1 itself).
+    """
+    result, carries, carry = [], [0] * len(bits), 1
+    for i in reversed(range(len(bits))):
+        carries[i] = carry
+        total = int(bits[i]) + carry
+        result.append(str(total % 2))
+        carry = total // 2
+    return "".join(reversed(result)), carries
+
+
+def to_signed(n, representation, bits):
+    """Bit pattern of the integer `n`."""
+    check_fits(n, representation, bits)
+    if representation == SIGN_MAGNITUDE:
+        return ("1" if n < 0 else "0") + format(abs(n), "b").zfill(bits - 1)
+    return format(n % 2 ** bits, "b").zfill(bits)
+
+
+def from_signed(pattern, representation):
+    """Integer value of a bit pattern (its length is the width)."""
+    validate_signed(representation, max(len(pattern), MIN_BITS))
+    if len(pattern) < MIN_BITS or any(b not in "01" for b in pattern):
+        raise ValueError(f"{pattern} is not a valid bit pattern of at least {MIN_BITS} bits")
+    if representation == SIGN_MAGNITUDE:
+        magnitude = int(pattern[1:], 2)
+        return -magnitude if pattern[0] == "1" else magnitude
+    return int(pattern, 2) - (2 ** len(pattern) if pattern[0] == "1" else 0)
+
+
+def parse_signed_int(number):
+    """'-6', '+6', 6 -> int; anything else (fractions, other digits) is rejected."""
+    s = str(number).strip()
+    body = s[1:] if s[:1] in "+-" else s
+    if not body.isdigit():
+        raise ValueError(f"{number} is not a valid base 10 integer")
+    return int(s)
+
+
+# --- binary arithmetic: column addition and long multiplication ---
+
+def add_rows(rows):
+    """Add binary strings column by column, as on paper.
+
+    Rows are right-aligned. Returns (result, carries) where both are lists
+    indexed by column from the right: result[i] is the bit written in
+    column i and carries[i] is the carry coming into column i (it can be
+    more than 1 when many rows are added). The result has no leading zeros
+    beyond the operands' width, except that a final carry adds columns.
+    """
+    width = max(len(r) for r in rows)
+    padded = [r.zfill(width) for r in rows]
+    result, carries, carry, col = [], [], 0, 0
+    while col < width or carry:
+        column_total = carry + sum(int(r[width - 1 - col]) for r in padded if col < width)
+        carries.append(carry)
+        result.append(column_total % 2)
+        carry = column_total // 2
+        col += 1
+    return result, carries
+
+
+def column_bits_to_str(column_bits):
+    """[0, 1, 1] (from the right) -> '110'."""
+    return "".join(str(b) for b in reversed(column_bits))
+
+
+def partial_products(multiplicand, multiplier):
+    """Rows of the long multiplication, one per multiplier bit from the right.
+
+    Each row is (bit, digits, shift): the multiplicand when the bit is 1,
+    zeros otherwise, shifted left by `shift` columns.
+    """
+    return [
+        (bit, multiplicand if bit == "1" else "0" * len(multiplicand), shift)
+        for shift, bit in enumerate(reversed(multiplier))
+    ]
