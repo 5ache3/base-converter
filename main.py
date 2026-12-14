@@ -44,10 +44,13 @@ def cached_render(command, make_scene, **params):
 
 
 MAX_PRECISION = 32
+CONVERT_METHODS = ("division", "powers")
+# Past 16 bits the table of powers of 2 no longer fits on screen.
+MAX_POWERS_BITS = 16
 
 
 def convert(number, base, target_base, animate=True, show_table=True, precision=DEFAULT_PRECISION,
-            signed=None, bits=None):
+            signed=None, bits=None, method="division"):
     """Render a base conversion.
 
     `number` may have a fractional part ("12.375"); `precision` caps how many
@@ -56,7 +59,16 @@ def convert(number, base, target_base, animate=True, show_table=True, precision=
     signed="sm" (sign-magnitude) or "c2" (two's complement) converts a signed
     integer between base 10 and a `bits`-wide binary pattern (default 8 bits;
     from base 2 the width is the pattern's length).
+
+    method="powers" converts a base 10 integer to base 2 by subtracting the
+    largest power of 2 that fits until 0 is left, instead of dividing by 2.
     """
+    if method not in CONVERT_METHODS:
+        raise ValueError(f"unknown method {method!r}: use 'division' or 'powers'")
+    if method == "powers":
+        if signed is not None or bits is not None:
+            raise ValueError("the powers method does not support signed representations")
+        return _convert_powers(number, base, target_base, animate)
     if signed is not None:
         return _convert_signed(number, base, target_base, signed, bits, animate)
     if bits is not None:
@@ -101,6 +113,31 @@ def convert(number, base, target_base, animate=True, show_table=True, precision=
     if fractional:  # integer conversions keep their existing cache keys
         params["precision"] = precision
     return cached_render("convert", make_scene, **params)
+
+
+def _convert_powers(number, base, target_base, animate):
+    from basemath import normalize
+
+    if (base, target_base) != (10, 2):
+        raise ValueError("the powers method converts from base 10 to base 2")
+    text = str(number).strip()
+    if text.startswith("-"):
+        raise ValueError("the powers method only converts non-negative integers")
+    if "." in text:
+        raise ValueError("the powers method only supports integers")
+    n = int(normalize(text, 10))
+    if n.bit_length() > MAX_POWERS_BITS:
+        raise ValueError(
+            f"{number} is too large: the powers method works on numbers below "
+            f"2^{MAX_POWERS_BITS} = {2 ** MAX_POWERS_BITS}"
+        )
+
+    def make_scene():
+        from scenes.powers import PowersOfTwo
+        return PowersOfTwo(text, animate=animate)
+
+    return cached_render("convert", make_scene, number=text, base=base, target_base=target_base,
+                         method="powers", animate=animate)
 
 
 def _convert_signed(number, base, target_base, representation, bits, animate):
@@ -204,6 +241,11 @@ def build_parser():
         "--bits", type=int,
         help=f"Width for --signed from base 10 (default {DEFAULT_BITS}); from base 2 it is the pattern length",
     )
+    convert_parser.add_argument(
+        "--method", choices=CONVERT_METHODS, default="division",
+        help="Base 10 to base 2 only: division = divide by 2 repeatedly (default), "
+             "powers = subtract the largest power of 2 that fits",
+    )
 
     logic_parser = subparsers.add_parser("logic", help="Perform logic operations")
     logic_parser.add_argument("a", help="First number")
@@ -231,7 +273,8 @@ if __name__ == "__main__":
 
     if args.command == "convert":
         convert(args.number, args.base, args.target_base, animate=args.animate,
-                show_table=args.show_table, precision=args.precision, signed=args.signed, bits=args.bits)
+                show_table=args.show_table, precision=args.precision, signed=args.signed, bits=args.bits,
+                method=args.method)
     elif args.command == "logic":
         logic_operation(args.a, args.b, args.base, args.operation, animate=args.animate, show_table=args.show_table)
     elif args.command == "arith":

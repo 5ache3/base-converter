@@ -8,6 +8,7 @@ A **visual base conversion tool** built with [ManimGL](https://github.com/3b1b/m
 
 -  Convert integers between **any bases (2–16)**  
 -  **Step-by-step visual breakdown** of the division/remainder conversion method  
+-  A second **base 10 → base 2** method: subtract the largest power of 2 that fits until 0 is left  
 -  Supports **power-of-two bases** (2, 4, 8, 16)  
 -  Includes **binary logic operations**: `AND`, `OR`, `XOR`  
 -  Uses **ManimGL animations** for clear and intuitive demonstrations  
@@ -57,6 +58,20 @@ python main.py convert <number> <source_base> <target_base> [options]
 **Example:**
 ```bash
 python main.py convert 1251 10 2
+```
+
+### Base 10 → Base 2 with Powers of 2
+`--method powers` shows a second way to convert a base 10 integer to binary. Instead of dividing by 2 repeatedly, it:
+1. lists the powers of 2 up to the number (2ⁿ ≤ number < 2ⁿ⁺¹),
+2. subtracts the largest power of 2 that fits, keeps its exponent, and repeats on what is left until it reaches 0,
+3. writes the number as a sum of powers of 2, e.g. 48 = 2⁵ + 2⁴ = 32 + 16,
+4. writes a 1 under every power that was used and a 0 under the others: (48)₁₀ = (110000)₂.
+
+It works on integers from 0 to 65535 (16 bits), so the table of powers stays readable.
+
+```bash
+python main.py convert 48 10 2 --method powers
+python main.py convert 1251 10 2 --method powers --no-animate
 ```
 
 ### Fractional Numbers
@@ -136,6 +151,12 @@ To avoid redundant rendering, the project includes an automatic caching system.
 python main.py convert 1251 10 2
 ```
 ![1251-B10_to_B2](assets/1251-B10_to_B2.png)
+
+### Decimal to Binary with Powers of 2
+```bash
+python main.py convert 1251 10 2 --method powers --no-animate
+```
+![1251-B10_to_B2-powers](assets/1251-B10_to_B2-powers.png)
 
 ### Hexadecimal Conversion
 ```bash

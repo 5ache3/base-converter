@@ -258,3 +258,31 @@ def test_long_multiplication_matches_int(a, b):
     rows = [digits + "0" * shift for _, digits, shift in partial_products(format(a, "b"), format(b, "b"))]
     result, _ = add_rows(rows)
     assert int(column_bits_to_str(result), 2) == a * b
+
+
+# --- powers of 2 decomposition ---
+
+from basemath import power_of_two_steps
+
+
+def test_power_of_two_steps():
+    assert power_of_two_steps(48) == [(48, 5, 16), (16, 4, 0)]
+    assert power_of_two_steps(1) == [(1, 0, 0)]
+    assert power_of_two_steps(0) == []
+
+
+@pytest.mark.parametrize("n", [1, 2, 7, 48, 100, 1251, 2**16 - 1, 2**40 + 5])
+def test_power_of_two_steps_match_binary(n):
+    steps = power_of_two_steps(n)
+    exponents = [k for _, k, _ in steps]
+    assert sum(2 ** k for k in exponents) == n
+    assert exponents == sorted(exponents, reverse=True)
+    bits = format(n, "b")
+    assert exponents == [len(bits) - 1 - i for i, b in enumerate(bits) if b == "1"]
+    assert steps[-1][2] == 0
+
+
+@pytest.mark.parametrize("n", [-1, 2.5, "8"])
+def test_power_of_two_steps_rejects(n):
+    with pytest.raises(ValueError):
+        power_of_two_steps(n)

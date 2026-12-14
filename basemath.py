@@ -307,3 +307,22 @@ def partial_products(multiplicand, multiplier):
         (bit, multiplicand if bit == "1" else "0" * len(multiplicand), shift)
         for shift, bit in enumerate(reversed(multiplier))
     ]
+
+
+# --- base 10 -> base 2 by subtracting powers of 2 ---
+
+def power_of_two_steps(n):
+    """Write the non-negative int `n` as a sum of distinct powers of 2.
+
+    At each step the largest power of 2 that fits in what is left is
+    subtracted, until 0 is reached. Returns [(left, exponent, left - 2**exponent), ...];
+    the exponents are the positions of the 1 bits of n, highest first.
+    """
+    if not isinstance(n, int) or n < 0:
+        raise ValueError("only non-negative integers can be split into powers of 2")
+    steps = []
+    while n:
+        exponent = n.bit_length() - 1
+        steps.append((n, exponent, n - 2 ** exponent))
+        n -= 2 ** exponent
+    return steps
